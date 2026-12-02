@@ -562,14 +562,19 @@ static void RegionStatsUpdate(Vector inputs[], AggregateInputData &aggr_input_da
     auto metadata_data = FlatVector::GetData<string_t>(inputs[3]);
 
 
-    auto states = FlatVector::GetData<RegionStatsState *>(state_vector);
+    // The state vector is not always flat: an ordered aggregate (ORDER BY inside the
+    // call) feeds every row of a batch into ONE state through a CONSTANT vector, so
+    // indexing it as flat read past its single pointer (SIGSEGV on DuckDB 2.0).
+    UnifiedVectorFormat sdata;
+    state_vector.ToUnifiedFormat(sdata);
+    auto states = UnifiedVectorFormat::GetData<RegionStatsState *>(sdata);
 
     for (idx_t i = 0; i < count; i++) {
         if (raquet::AnyInputNull(inputs, input_count, i)) {
             continue;
         }
 
-        auto &state = *states[i];
+        auto &state = *states[sdata.sel->get_index(i)];
 
         try {
             auto meta = raquet::parse_metadata(metadata_data[i].GetString());
@@ -603,14 +608,19 @@ static void RegionStatsUpdateNodata(Vector inputs[], AggregateInputData &aggr_in
 
     auto &nodata_validity = FlatVector::Validity(inputs[4]);
 
-    auto states = FlatVector::GetData<RegionStatsState *>(state_vector);
+    // The state vector is not always flat: an ordered aggregate (ORDER BY inside the
+    // call) feeds every row of a batch into ONE state through a CONSTANT vector, so
+    // indexing it as flat read past its single pointer (SIGSEGV on DuckDB 2.0).
+    UnifiedVectorFormat sdata;
+    state_vector.ToUnifiedFormat(sdata);
+    auto states = UnifiedVectorFormat::GetData<RegionStatsState *>(sdata);
 
     for (idx_t i = 0; i < count; i++) {
         if (raquet::AnyInputNull(inputs, input_count, i, 4)) {
             continue;
         }
 
-        auto &state = *states[i];
+        auto &state = *states[sdata.sel->get_index(i)];
         double nodata = nodata_data[i];
         bool has_nodata = nodata_validity.RowIsValid(i);
 
@@ -659,14 +669,19 @@ static void RegionStatsUpdateResolution(Vector inputs[], AggregateInputData &agg
     auto resolution_data = FlatVector::GetData<string_t>(inputs[4]);
 
 
-    auto states = FlatVector::GetData<RegionStatsState *>(state_vector);
+    // The state vector is not always flat: an ordered aggregate (ORDER BY inside the
+    // call) feeds every row of a batch into ONE state through a CONSTANT vector, so
+    // indexing it as flat read past its single pointer (SIGSEGV on DuckDB 2.0).
+    UnifiedVectorFormat sdata;
+    state_vector.ToUnifiedFormat(sdata);
+    auto states = UnifiedVectorFormat::GetData<RegionStatsState *>(sdata);
 
     for (idx_t i = 0; i < count; i++) {
         if (raquet::AnyInputNull(inputs, input_count, i)) {
             continue;
         }
 
-        auto &state = *states[i];
+        auto &state = *states[sdata.sel->get_index(i)];
 
         try {
             auto meta = raquet::parse_metadata(metadata_data[i].GetString());
@@ -698,14 +713,19 @@ static void RegionStatsUpdateNodataResolution(Vector inputs[], AggregateInputDat
 
     auto &nodata_validity = FlatVector::Validity(inputs[4]);
 
-    auto states = FlatVector::GetData<RegionStatsState *>(state_vector);
+    // The state vector is not always flat: an ordered aggregate (ORDER BY inside the
+    // call) feeds every row of a batch into ONE state through a CONSTANT vector, so
+    // indexing it as flat read past its single pointer (SIGSEGV on DuckDB 2.0).
+    UnifiedVectorFormat sdata;
+    state_vector.ToUnifiedFormat(sdata);
+    auto states = UnifiedVectorFormat::GetData<RegionStatsState *>(sdata);
 
     for (idx_t i = 0; i < count; i++) {
         if (raquet::AnyInputNull(inputs, input_count, i, 4)) {
             continue;
         }
 
-        auto &state = *states[i];
+        auto &state = *states[sdata.sel->get_index(i)];
         double nodata = nodata_data[i];
         bool has_nodata = nodata_validity.RowIsValid(i);
 

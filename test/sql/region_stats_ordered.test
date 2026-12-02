@@ -1,0 +1,77 @@
+# name: test/sql/region_stats_ordered.test
+# description: ST_RegionStats with ORDER BY inside the call, and as a window.
+# An ordered aggregate feeds every row of a batch into ONE state through a
+# CONSTANT state vector; the update functions read it as flat and walked past
+# its single pointer (SIGSEGV on DuckDB 2.0). Each query must give the same
+# statistics as the unordered call.
+# group: [raquet]
+
+require raquet
+
+statement ok
+CREATE TABLE tiles AS
+SELECT quadbin_from_tile(i::INTEGER, 1000, 12) AS block,
+       '\x0A\x14\x1E\x28'::BLOB AS band_1,
+       i % 3 AS grp
+FROM range(3000) t(i)
+
+statement ok
+CREATE TABLE meta AS
+SELECT '{"file_format":"raquet","compression":"none","tiling":{"block_width":2,"block_height":2,"min_zoom":12,"max_zoom":12},"bands":[{"name":"band_1","type":"uint8"}]}'::VARCHAR AS metadata
+
+statement ok
+CREATE TABLE region AS
+SELECT 'POLYGON((-180 -85, 180 -85, 180 85, -180 85, -180 -85))'::GEOMETRY AS geom
+
+# the unordered call, the reference
+query IIIII
+SELECT s.count, s.sum, s.mean, s.min, s.max FROM (
+  SELECT ST_RegionStats(band_1, block, geom, metadata) AS s
+  FROM tiles, meta, region)
+----
+12000	300000.0	25.0	10.0	40.0
+
+# ORDER BY inside the call, ungrouped
+query IIIII
+SELECT s.count, s.sum, s.mean, s.min, s.max FROM (
+  SELECT ST_RegionStats(band_1, block, geom, metadata ORDER BY block DESC) AS s
+  FROM tiles, meta, region)
+----
+12000	300000.0	25.0	10.0	40.0
+
+# ORDER BY inside the call, grouped
+query IIIIII
+SELECT grp, s.count, s.sum, s.mean, s.min, s.max FROM (
+  SELECT grp, ST_RegionStats(band_1, block, geom, metadata ORDER BY block) AS s
+  FROM tiles, meta, region GROUP BY grp) ORDER BY grp
+----
+0	4000	100000.0	25.0	10.0	40.0
+1	4000	100000.0	25.0	10.0	40.0
+2	4000	100000.0	25.0	10.0	40.0
+
+# the nodata, resolution and nodata + resolution forms, ordered
+query I
+SELECT (ST_RegionStats(band_1, block, geom, metadata, 10.0 ORDER BY block)).count
+FROM tiles, meta, region
+----
+9000
+
+query I
+SELECT (ST_RegionStats(band_1, block, geom, metadata, 'max' ORDER BY block)).count
+FROM tiles, meta, region
+----
+12000
+
+query I
+SELECT (ST_RegionStats(band_1, block, geom, metadata, 10.0, 'max' ORDER BY block)).count
+FROM tiles, meta, region
+----
+9000
+
+# a running window (ordered frame)
+query II
+SELECT max(c), count(*) FROM (
+  SELECT (ST_RegionStats(band_1, block, geom, metadata) OVER (ORDER BY block)).count AS c
+  FROM tiles, meta, region)
+----
+12000	3000
